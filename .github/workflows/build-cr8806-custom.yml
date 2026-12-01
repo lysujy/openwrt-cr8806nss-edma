@@ -1,0 +1,127 @@
+name: Build CR8806 custom (NSS + multicast + zh-cn)
+
+# Custom CI for the user's qaqal big-partition CR8806 (A版 M79).
+# Builds the fork in-place (this repo IS the OpenWrt tree, c3po-tag-8021q),
+# applies the CR8806 DTS patch, overlays files/ (multicast scripts + zh-cn
+# defaults), and assembles .config from the tree's own CI frags + custom.config.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  TARGET: qualcommax/ipq50xx
+  TZ: Asia/Shanghai
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    steps:
+      - name: Checkout (this fork)
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential ccache flex bison gawk \
+            gettext git libncurses-dev libssl-dev python3-setuptools rsync \
+            unzip zlib1g-dev file wget libelf-dev
+
+      - name: Patch CR8806 DTS (ECC 4-bit + fixed-partitions 0:art)
+        run: |
+          python3 ci/patch_dts.py .
+
+      - name: Update and install feeds
+        run: |
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+          ./scripts/feeds list -r nss | grep -q qca-nss-drv && echo "nss feed OK"
+
+      - name: Assemble .config
+        run: |
+          set -euo pipefail
+          frags=(
+            .github/ci/ipq50xx/common.config
+            ci/custom.config
+          )
+          cat "${frags[@]}" > .config
+          make defconfig
+
+          # Fail fast: defconfig silently drops a symbol it cannot select.
+          fail=0
+          for pat in \
+            '^CONFIG_TARGET_qualcommax_ipq50xx_DEVICE_xiaomi_cr8806=y$' \
+            '^CONFIG_PACKAGE_nss-tools-dwmac=y$' \
+            '^CONFIG_PACKAGE_nss-firmware=y$' \
+            '^CONFIG_NSS_MEM_PROFILE_LOW=y$' \
+            '^CONFIG_NSS_FIRMWARE_VERSION_12_2=y$' \
+            '^CONFIG_PACKAGE_kmod-qca-nss-drv-pppoe=y$' \
+            '^CONFIG_PACKAGE_MAC80211_NSS_SUPPORT=y$' \
+            '^CONFIG_PACKAGE_ath11k-firmware-ipq5018-qcn6122=y$' \
+            '^CONFIG_PACKAGE_luci=y$' \
+            '^CONFIG_PACKAGE_luci-theme-bootstrap=y$' \
+            '^CONFIG_LUCI_LANG_zh_Hans=y$' \
+            '^CONFIG_PACKAGE_wpad-mbedtls=y$' \
+            '^CONFIG_PACKAGE_kmod-tcp-bbr=y$' \
+            '^CONFIG_PACKAGE_igmpproxy=y$' \
+            '^CONFIG_PACKAGE_udpxy=y$' \
+            ; do
+            grep -q "$pat" .config || { echo "MISSING: $pat"; fail=1; }
+          done
+          [ "$fail" = 0 ] || { echo "defconfig dropped required symbols"; exit 1; }
+          ./scripts/diffconfig.sh > diffconfig-cr8806.txt
+
+      - name: Download sources
+        run: |
+          make download -j"$(nproc)"
+          find dl -size -1024c -exec rm -f {} \;
+
+      - name: Build firmware
+        run: |
+          echo "Build started: $(date)"
+          make -j"$(nproc)" || make -j1 V=s
+          echo "Build finished: $(date)"
+
+      - name: Stage artifacts
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts
+          out="bin/targets/${TARGET}"
+          # The image is a UBI image with kernel+rootfs (KERNEL_IN_UBI).
+          # Both names exist; keep sysupgrade.bin and factory.ubi.
+          cp "$out"/openwrt-*xiaomi_cr8806*squashfs-sysupgrade.bin artifacts/ 2>/dev/null || true
+          cp "$out"/openwrt-*xiaomi_cr8806*factory.ubi artifacts/ 2>/dev/null || true
+          cp "$out/config.buildinfo" artifacts/ 2>/dev/null || true
+          cp "$out/feeds.buildinfo" artifacts/ 2>/dev/null || true
+          cp diffconfig-cr8806.txt artifacts/ 2>/dev/null || true
+          ls -l artifacts/*sysupgrade.bin   # mandatory
+          (cd artifacts && sha256sum * > sha256sums.txt)
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: cr8806-custom
+          path: artifacts/
+          if-no-files-found: error
+
+      - name: Publish release
+        uses: ncipollo/release-action@v1
+        with:
+          tag: cr8806-custom-${{ github.run_number }}-${{ github.run_attempt }}
+          name: CR8806 custom NSS + multicast (Build #${{ github.run_number }})
+          artifacts: "artifacts/*"
+          allowUpdates: false
+          token: ${{ secrets.GITHUB_TOKEN }}
+          body: |
+            CR8806 (A版 M79, qaqal big-partition U-Boot) custom build.
+            Base: this fork, c3po-tag-8021q (kernel 6.18, NSS edma).
+            - NAND ECC 4-bit, fixed-partitions with 116.5 MiB rootfs, 0:art caldata
+            - NSS firmware 12.2 / low-memory profile (256 MB board)
+            - LuCI zh-cn + Bootstrap top bar; Wi-Fi on by default
+            - Multicast forwarding: igmpproxy + udpxy + Wi-Fi multicast-to-unicast
+            - Lean package set (no zram/adblock/LTO) to reduce RAM/cache use
+            Flash factory.ubi from the qaqal U-Boot web UI to the rootfs slot.
