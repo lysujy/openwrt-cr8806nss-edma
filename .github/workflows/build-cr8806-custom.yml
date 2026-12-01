@@ -1,4 +1,4 @@
-name: Build CR8806 custom (NSS + multicast + zh-cn)
+name: Build CR8806 custom V5 (NSS + internet + rtp2httpd + zh-cn)
 
 # Custom CI for the user's qaqal big-partition CR8806 (A版 M79).
 # Builds the fork in-place (this repo IS the OpenWrt tree, c3po-tag-8021q),
@@ -34,12 +34,33 @@ jobs:
       - name: Patch CR8806 DTS (ECC 4-bit + fixed-partitions 0:art)
         run: |
           python3 ci/patch_dts.py .
+          # GitHub Contents API pushes files as 100644 regardless of the
+          # requested mode. OpenWrt rcS skips init scripts without +x, so
+          # restore the executable bit here before the image is assembled.
+          chmod +x files/etc/init.d/wifi-preset \
+                   files/etc/uci-defaults/99-custom
+          ls -l files/etc/init.d/ files/etc/uci-defaults/
 
       - name: Update and install feeds
         run: |
           ./scripts/feeds update -a
           ./scripts/feeds install -a
           ./scripts/feeds list -r nss | grep -q qca-nss-drv && echo "nss feed OK"
+
+      - name: Add rtp2httpd feed (pinned 3.17.2)
+        run: |
+          set -euo pipefail
+          # rtp2httpd is not in the standard OpenWrt packages feed. Clone
+          # its openwrt-support packages and use the pinned versioned
+          # Makefiles (fixed PKG_VERSION + PKG_HASH) via a local feed.
+          git clone --depth 1 https://github.com/stackia/rtp2httpd.git /tmp/rtp2httpd-src
+          SUP=/tmp/rtp2httpd-src/openwrt-support
+          cp "$SUP/rtp2httpd/Makefile.versioned" "$SUP/rtp2httpd/Makefile"
+          cp "$SUP/luci-app-rtp2httpd/Makefile.versioned" "$SUP/luci-app-rtp2httpd/Makefile"
+          echo "src-link rtp2httpd $SUP" >> feeds.conf.default
+          ./scripts/feeds update rtp2httpd
+          ./scripts/feeds install -p rtp2httpd rtp2httpd luci-app-rtp2httpd luci-i18n-rtp2httpd-zh-cn
+          ./scripts/feeds list -r rtp2httpd | grep -q rtp2httpd && echo "rtp2httpd feed OK"
 
       - name: Assemble .config
         run: |
@@ -76,8 +97,7 @@ jobs:
             '^CONFIG_LUCI_LANG_zh_Hans=y$' \
             '^CONFIG_PACKAGE_wpad-mbedtls=y$' \
             '^CONFIG_PACKAGE_kmod-tcp-bbr=y$' \
-            '^CONFIG_PACKAGE_igmpproxy=y$' \
-            '^CONFIG_PACKAGE_udpxy=y$' \
+            '^CONFIG_PACKAGE_rtp2httpd=y$' \
             ; do
             grep -q "$pat" .config || { echo "MISSING: $pat"; fail=1; }
           done
@@ -121,16 +141,21 @@ jobs:
         uses: ncipollo/release-action@v1
         with:
           tag: cr8806-custom-${{ github.run_number }}-${{ github.run_attempt }}
-          name: CR8806 custom NSS + multicast (Build #${{ github.run_number }})
+          name: CR8806 custom V5 NSS + internet (Build #${{ github.run_number }})
           artifacts: "artifacts/*"
           allowUpdates: false
           token: ${{ secrets.GITHUB_TOKEN }}
           body: |
-            CR8806 (A版 M79, qaqal big-partition U-Boot) custom build.
+            CR8806 (A版 M79, qaqal big-partition U-Boot) custom build V5.
+            V5 = pure-internet build; PPPoE/WiFi/multicast upstream set manually.
             Base: this fork, c3po-tag-8021q (kernel 6.18, NSS edma).
             - NAND ECC 4-bit, fixed-partitions with 116.5 MiB rootfs, 0:art caldata
             - NSS firmware 12.2 / low-memory profile (256 MB board)
+            - Software flow offload ON (fixes slow WAN forwarding)
             - LuCI zh-cn + Bootstrap top bar; Wi-Fi on by default
-            - Multicast forwarding: igmpproxy + udpxy + Wi-Fi multicast-to-unicast
+            - WiFi: 2.4G Xiaomijiao ch3/HE40 noscan=1; 5G Xiaomijiao_5G ch149/HE80; both psk2/19850421
+            - rtp2httpd 3.17.2 installed (port 4022), upstream NOT set - configure manually in LuCI
+            - No igmpproxy / no IPTV VLAN / no 802.11k-v / no multicast-to-unicast
+            - LAN 192.168.8.1; root password preset; WAN left at DHCP (set PPPoE manually)
             - Lean package set (no zram/adblock/LTO) to reduce RAM/cache use
             Flash factory.ubi from the qaqal U-Boot web UI to the rootfs slot.
