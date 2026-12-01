@@ -1,0 +1,8 @@
+# rtp2httpd is installed but NOT pre-configured for any IPTV VLAN.
+# V5 is a pure-internet build: enable/configure upstream manually via LuCI
+# (Services -> rtp2httpd) or uci once you know which interface carries the
+# multicast stream. Default upstream is the WAN routing table.
+config rtp2httpd
+	option disabled '0'
+	option respawn '1'
+	option port '4022'
