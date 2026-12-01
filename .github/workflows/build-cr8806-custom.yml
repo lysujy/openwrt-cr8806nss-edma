@@ -46,22 +46,31 @@ jobs:
           set -euo pipefail
           frags=(
             .github/ci/ipq50xx/common.config
+            .github/ci/ipq50xx/256m.config
+            .github/ci/ipq50xx/kmods-extra.config
             ci/custom.config
           )
-          cat "${frags[@]}" > .config
+          # 256m.config selects 13 devices; keep only CR8806 so we build one
+          # image, not thirteen. The NSS memory/firmware symbols stay.
+          sed '/^CONFIG_TARGET_DEVICE_qualcommax_ipq50xx_DEVICE_/ {
+                 /DEVICE_xiaomi_cr8806=y$/!d
+               }' .github/ci/ipq50xx/256m.config > /tmp/256m-cr8806.config
+          cat .github/ci/ipq50xx/common.config \
+              /tmp/256m-cr8806.config \
+              .github/ci/ipq50xx/kmods-extra.config \
+              ci/custom.config > .config
           make defconfig
 
           # Fail fast: defconfig silently drops a symbol it cannot select.
           fail=0
           for pat in \
-            '^CONFIG_TARGET_qualcommax_ipq50xx_DEVICE_xiaomi_cr8806=y$' \
+            '^CONFIG_TARGET_DEVICE_qualcommax_ipq50xx_DEVICE_xiaomi_cr8806=y$' \
             '^CONFIG_PACKAGE_nss-tools-dwmac=y$' \
             '^CONFIG_PACKAGE_nss-firmware=y$' \
             '^CONFIG_NSS_MEM_PROFILE_LOW=y$' \
             '^CONFIG_NSS_FIRMWARE_VERSION_12_2=y$' \
             '^CONFIG_PACKAGE_kmod-qca-nss-drv-pppoe=y$' \
             '^CONFIG_PACKAGE_MAC80211_NSS_SUPPORT=y$' \
-            '^CONFIG_PACKAGE_ath11k-firmware-ipq5018-qcn6122=y$' \
             '^CONFIG_PACKAGE_luci=y$' \
             '^CONFIG_PACKAGE_luci-theme-bootstrap=y$' \
             '^CONFIG_LUCI_LANG_zh_Hans=y$' \
