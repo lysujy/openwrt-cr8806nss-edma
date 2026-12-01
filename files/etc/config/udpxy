@@ -1,0 +1,12 @@
+config udpxy
+	option respawn '1'
+	option verbose '0'
+	option status '1'
+	option port '4022'
+	option disabled '0'
+	option bind '192.168.8.1'
+	option max_clients '20'
+	# Source of IPTV multicast. On the 21.02 box this was eth0.43 (VLAN 43).
+	# On the DSA tree the WAN uplink is eth0; set this to the VLAN interface
+	# that carries IPTV (e.g. eth0.43) after first boot if it differs.
+	option source 'eth0.43'
