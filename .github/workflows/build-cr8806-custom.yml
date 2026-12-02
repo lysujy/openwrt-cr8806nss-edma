@@ -1,9 +1,10 @@
-name: Build CR8806 custom V5 (NSS + internet + rtp2httpd + zh-cn)
+name: Build CR8806 custom V6 (NSS + internet + rtp2httpd + zh-cn)
 
 # Custom CI for the user's qaqal big-partition CR8806 (A版 M79).
 # Builds the fork in-place (this repo IS the OpenWrt tree, c3po-tag-8021q),
-# applies the CR8806 DTS patch, overlays files/ (multicast scripts + zh-cn
-# defaults), and assembles .config from the tree's own CI frags + custom.config.
+# applies the CR8806 DTS patch, overlays files/ (Wi-Fi preset + zh-cn
+# defaults + rtp2httpd config), and assembles .config from the tree's own
+# CI frags + custom.config.
 on:
   workflow_dispatch:
 
@@ -40,6 +41,18 @@ jobs:
           chmod +x files/etc/init.d/wifi-preset \
                    files/etc/uci-defaults/99-custom
           ls -l files/etc/init.d/ files/etc/uci-defaults/
+          # V6: fail fast if any of the user-specified presets was lost in
+          # the Contents API round-trip. These are the items that were
+          # inconsistent between the local tree and the remote V5 build.
+          grep -q "flow_offloading='1'" files/etc/uci-defaults/99-custom
+          grep -q "flow_offloading_hw='1'" files/etc/uci-defaults/99-custom
+          grep -q "root:su800101" files/etc/uci-defaults/99-custom
+          grep -q "luci.main.lang='zh_cn'" files/etc/uci-defaults/99-custom
+          grep -q "wireless.radio0.country='CN'" files/etc/init.d/wifi-preset
+          grep -q "wireless.radio1.country='CN'" files/etc/init.d/wifi-preset
+          grep -q "wireless.default_radio0.ssid='Xiaomijiao'" files/etc/init.d/wifi-preset
+          grep -q "wireless.default_radio1.ssid='Xiaomijiao_5G'" files/etc/init.d/wifi-preset
+          echo "V6 preset verification OK"
 
       - name: Update and install feeds
         run: |
@@ -102,6 +115,13 @@ jobs:
             grep -q "$pat" .config || { echo "MISSING: $pat"; fail=1; }
           done
           [ "$fail" = 0 ] || { echo "defconfig dropped required symbols"; exit 1; }
+          # V6 is a pure-internet build: assert these are NOT selected.
+          # (Do not require a "# ... is not set" line - defconfig omits the
+          # line entirely when the symbol is absent from the feeds.)
+          ! grep -q '^CONFIG_PACKAGE_igmpproxy=y$' .config
+          ! grep -q '^CONFIG_PACKAGE_udpxy=y$' .config
+          ! grep -q '^CONFIG_PACKAGE_luci-app-udpxy=y$' .config
+          echo "pure-internet check OK"
           ./scripts/diffconfig.sh > diffconfig-cr8806.txt
 
       - name: Download sources
@@ -141,21 +161,25 @@ jobs:
         uses: ncipollo/release-action@v1
         with:
           tag: cr8806-custom-${{ github.run_number }}-${{ github.run_attempt }}
-          name: CR8806 custom V5 NSS + internet (Build #${{ github.run_number }})
+          name: CR8806 custom V6 NSS + internet (Build #${{ github.run_number }})
           artifacts: "artifacts/*"
           allowUpdates: false
           token: ${{ secrets.GITHUB_TOKEN }}
           body: |
-            CR8806 (A版 M79, qaqal big-partition U-Boot) custom build V5.
-            V5 = pure-internet build; PPPoE/WiFi/multicast upstream set manually.
-            Base: this fork, c3po-tag-8021q (kernel 6.18, NSS edma).
+            CR8806 (A版 M79, qaqal big-partition U-Boot) custom build V6.
+            V6 = pure-internet build; PPPoE / multicast upstream set manually.
+            Base: this fork, c3po-tag-8021q @ 48a2fa4b (kernel 6.18, NSS edma).
+            Upstream kuncy7/openwrt-nss-edma had NO new commits since 2026-11-30.
             - NAND ECC 4-bit, fixed-partitions with 116.5 MiB rootfs, 0:art caldata
             - NSS firmware 12.2 / low-memory profile (256 MB board)
-            - Software flow offload ON (fixes slow WAN forwarding)
+            - V6 CHANGE: software + hardware flow offload BOTH ON (user decision
+              2026-12-02); the 2026-12-02 wired outage was proven unrelated
+              to offload (lan2 Link Down + two same-gateway PC default routes)
             - LuCI zh-cn + Bootstrap top bar; Wi-Fi on by default
-            - WiFi: 2.4G Xiaomijiao ch3/HE40 noscan=1; 5G Xiaomijiao_5G ch149/HE80; both psk2/19850421
-            - rtp2httpd 3.17.2 installed (port 4022), upstream NOT set - configure manually in LuCI
-            - No igmpproxy / no IPTV VLAN / no 802.11k-v / no multicast-to-unicast
-            - LAN 192.168.8.1; root password preset; WAN left at DHCP (set PPPoE manually)
+            - WiFi: 2.4G Xiaomijiao ch3/HE40 noscan=1 / CN; 5G Xiaomijiao_5G
+              ch149/HE80 / CN; both psk2 / 19850421
+            - rtp2httpd 3.17.2 installed (port 4022), upstream NOT set
+            - No igmpproxy / no udpxy / no IPTV VLAN / no 802.11k-v
+            - LAN 192.168.8.1; root password preset; WAN left at DHCP
             - Lean package set (no zram/adblock/LTO) to reduce RAM/cache use
             Flash factory.ubi from the qaqal U-Boot web UI to the rootfs slot.
