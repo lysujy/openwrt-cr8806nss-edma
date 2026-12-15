@@ -78,6 +78,15 @@ installed from the stock web UI with their `factory` image
 (`…-squashfs-factory-<model>.bin`), which the release carries next to the
 sysupgrade image; the commit that adds each board has the steps.
 
+The TP-Link Archer Air R5 v1 is installed from the stock web UI too: *Advanced ->
+System -> Firmware Update* takes
+`openwrt-qualcommax-ipq50xx-tplink_archer-air-r5-v1-squashfs-factory.bin` (tested
+on stock 1.2.2), which the `256m` group's release carries next to the sysupgrade
+image. Back to stock: hold Reset while powering on until the LED is solid red, set
+the PC to 192.168.0.10/24, open http://192.168.0.1 and upload the official TP-Link
+firmware. That recovery page checks the RSA signature, so it refuses OpenWrt
+images.
+
 The Xiaomi Mi Router AX3000T v2 is the exception for the first install: from
 stock it is installed from a RAM-booted initramfs (steps in the commit that adds
 the board; its note that upgrades must also go through the initramfs no longer
@@ -116,7 +125,7 @@ picks its own memory profile when a radio probes, from the RAM size (see
 | group | boards | memory profile |
 |---|---|---|
 | `std` | 512 MB and 1 GB boards (the release notes list them) | ath11k 512M or 1G by the RAM size (picked at boot), NSS medium |
-| `256m` | Cudy P5, H3C Magic NX30, H3C Magic RC3000 v1, v2 and v3, Ruijie RG-MA3063, TP-Link Archer AX53 v2, TP-Link Archer AX58 v2, TP-Link EX511 v2, Xiaomi CR8806 (also CR8808, CR8809, Redmi AX3000), Xiaomi Redmi AX3000 (single rootfs layout), Xiaomi Mi Router AX3000T v2 | ath11k 256M (picked at boot), NSS low |
+| `256m` | Cudy P5 (also the U-Boot mod layout), H3C Magic NX30, H3C Magic RC3000 v1, v2 and v3, Ruijie RG-MA3063, TP-Link Archer Air R5 v1, TP-Link Archer AX53 v2, TP-Link Archer AX58 v2, TP-Link EX511 v2, Xiaomi CR8806 (also CR8808, CR8809, Redmi AX3000), Xiaomi Redmi AX3000 (single rootfs layout), Xiaomi Mi Router AX3000T v2 | ath11k 256M (picked at boot), NSS low |
 
 The exact configuration of each group is in `.github/ci/ipq50xx/` (`common.config`
 + `<group>.config` + `kmods-extra.config`) and, for a given release, in the
@@ -563,6 +572,7 @@ topology alone.
 | `meminfo` | *(empty; GMAC1's rings in SDRAM on the Redmi AX5400, MR5500, MX5500, AX6000, and H3C Magic NX54)* | where the firmware keeps the GMAC descriptor rings, written to `qca-nss-drv`'s `meminfo_user_config` before the core boots, e.g. `<0, gmac_tx_desc_1, SDRAM>, <0, gmac_rx_desc_1, SDRAM>`. With GMAC1's rings in the default `UTCM_SHARED` the port never starts on those five boards (`rs=0 ts=0`, `rx_fw=0`) - worth trying on any other board with that symptom. `default` keeps the firmware's placement on them. `grep gmac /sys/kernel/debug/qca-nss-drv/meminfo/core0` shows where they ended up. |
 | `fw_csum` | *(unset = off)* | `1` lets the firmware compute TX checksums and segment TSO frames for traffic the router itself sends (the glue's `fw_csum` parameter); forwarded traffic never uses either. The service writes it before any port starts, so it applies from boot. Set by hand afterwards (`/sys/module/qca_dwmac_nss/parameters/fw_csum`) it needs the GMAC's netdev taken down and up, and that closes every DSA port on it until each is brought up again. DSA ports keep the offload features they copied from the conduit when they were created, so through a switch port only the checksum is offloaded (seen on an Archer AX55: the conduit shows TSO, its ports do not); TSO needs a GMAC that is a netdev of its own. |
 | `fw_logbuf` | `256` | firmware log ring size, read at `/sys/kernel/debug/qca-nss-drv/logs` |
+| `udp_denied_ports`, `tcp_denied_ports` | *(empty)* | ports ECM does not accelerate: a connection whose source or destination port is listed stays on the Linux path, IPv4 and IPv6 alike - for traffic that software on the router has to see packet by packet (`tc`, eBPF). Lists, e.g. `uci add_list nss.general.udp_denied_ports='53'`; single ports only, at most 32 per protocol. Applied whenever ECM comes up and by `/etc/init.d/nss reload`, which also drops the existing acceleration rules (not the connections) so the change takes effect at once. |
 
 There is no runtime detach. `/etc/init.d/nss stop` prints how to disable the
 plane across reboots; returning to the host path needs a reboot.
@@ -976,6 +986,13 @@ What it needed, in this branch:
 - Adriel Santos's flush of the offloaded path tables on that restart
   (`nss-extra/mesh/999-992`), without which the firmware's empty path table
   never gets the paths back.
+
+## Cudy P5 U-Boot mod layout
+
+The stock layout has two 36 MiB firmware slots. The `cudy_p5-ubootmod`
+image uses one 120.25 MiB rootfs and needs the custom U-Boot. Convert the
+layout in U-Boot recovery before installing the matching image.
+See the [installation guide](https://github.com/MayorBug/ubootP5webui/blob/main/INSTALL.md).
 
 ## 256 MB boards
 

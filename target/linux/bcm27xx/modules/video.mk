@@ -97,10 +97,9 @@ define KernelPackage/rpi-panel-7inch-touchscreen
   SUBMENU:=$(VIDEO_MENU)
   KCONFIG:= \
     CONFIG_DRM_PANEL_RASPBERRYPI_TOUCHSCREEN
-    CONFIG_DRM_MIPI_DSI=y
   FILES:=$(LINUX_DIR)/drivers/gpu/drm/panel/panel-raspberrypi-touchscreen.ko
   AUTOLOAD:=$(call AutoProbe,panel-raspberrypi-touchscreen)
-  DEPENDS:=@TARGET_bcm27xx +kmod-drm
+  DEPENDS:=@TARGET_bcm27xx +kmod-drm +kmod-drm-mipi-dsi
 endef
 
 define KernelPackage/rpi-panel-7inch-touchscreen/description
@@ -156,7 +155,7 @@ define KernelPackage/drm-vc4
     +kmod-drm-display-helper +kmod-drm-dma-helper \
     +kmod-cec-core +kmod-sound-core +kmod-sound-soc-core \
     +kmod-sound-soc-hdmi-codec \
-    +kmod-bcm27xx-i2c
+    +kmod-bcm27xx-i2c +kmod-drm-mipi-dsi
   KCONFIG:= \
     CONFIG_DRM_VC4 \
     CONFIG_DRM_VC4_HDMI_CEC=y
@@ -250,13 +249,11 @@ define KernelPackage/drm-rp1-dsi
   TITLE:=RP1 Display Serial Interface for Video
   KCONFIG:= \
     CONFIG_DRM_RP1_DSI \
-    CONFIG_DRM_MIPI_DSI=y \
-    CONFIG_GENERIC_PHY_MIPI_DPHY=n \
     CONFIG_DRM_WERROR=n
   FILES:=$(LINUX_DIR)/drivers/gpu/drm/rp1/rp1-dsi/drm-rp1-dsi.ko
   AUTOLOAD:=$(call AutoLoad,67,drm-rp1-dsi)
   DEPENDS:=@TARGET_bcm27xx_bcm2712 +kmod-drm-vc4 \
-    +kmod-drm-dma-helper +kmod-drm-vram-helper
+    +kmod-drm-dma-helper +kmod-drm-mipi-dsi
 endef
 
 define KernelPackage/drm-rp1-dsi/description
@@ -276,8 +273,7 @@ define KernelPackage/drm-rp1-dpi
   FILES:=$(LINUX_DIR)/drivers/gpu/drm/rp1/rp1-dpi/drm-rp1-dpi.ko
   AUTOLOAD:=$(call AutoLoad,67,drm-rp1-dpi)
   DEPENDS:=@TARGET_bcm27xx_bcm2712 +kmod-drm-vc4 \
-    +kmod-drm-dma-helper +kmod-drm-vram-helper \
-    +kmod-rp1-pio
+    +kmod-drm-dma-helper +kmod-rp1-pio
 endef
 
 define KernelPackage/drm-rp1-dpi/description
@@ -299,7 +295,7 @@ define KernelPackage/drm-rp1-vec
   FILES:=$(LINUX_DIR)/drivers/gpu/drm/rp1/rp1-vec/drm-rp1-vec.ko
   AUTOLOAD:=$(call AutoLoad,67,drm-rp1-vec)
   DEPENDS:=@TARGET_bcm27xx_bcm2712 +kmod-drm-vc4 \
-    +kmod-drm-dma-helper +kmod-drm-vram-helper
+    +kmod-drm-dma-helper
 endef
 
 define KernelPackage/drm-rp1-vec/description

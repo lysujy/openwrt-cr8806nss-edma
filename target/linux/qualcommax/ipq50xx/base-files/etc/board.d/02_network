@@ -52,6 +52,7 @@ ipq50xx_setup_interfaces()
 		;;
 	linksys,mx6200|\
 	liteon,wpx8324|\
+	tplink,archer-air-r5-v1|\
 	wallys,dr5018s|\
 	yuncore,ax830|\
 	yuncore,ax850)
@@ -59,6 +60,7 @@ ipq50xx_setup_interfaces()
 		;;
 	cmcc,pz-l8|\
 	cudy,p5|\
+	cudy,p5-ubootmod|\
 	xiaomi,redmi-ax5400)
 		ucidef_set_interfaces_lan_wan "lan1 lan2 lan3" "wan"
 		ucidef_set_network_device_conduit "lan1" "eth1"
@@ -122,6 +124,7 @@ ipq50xx_setup_macs()
 		ucidef_set_label_macaddr "$label_mac"
 		;;
 	mercusys,mr80x-v2|\
+	tplink,archer-air-r5-v1|\
 	tplink,archer-ax53-v2|\
 	tplink,archer-ax55-v1|\
 	tplink,archer-ax58-v2)

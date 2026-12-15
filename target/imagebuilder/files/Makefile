@@ -32,13 +32,14 @@ export SOURCE_DATE_EPOCH
 
 define Helptext
 Available Commands:
-	help:	This help text
-	info:	Show a list of available target profiles
-	clean:	Remove images and temporary build files
-	image:	Build an image (see below for more information).
-	manifest: Show all package that will be installed into the image
+	help:                This help text
+	info:                Show a list of available target profiles
+	clean:               Remove images and temporary build files
+	image:               Build an image (see below for more information).
+	manifest:            Show all packages that will be installed into the image
+	filesystems:         Show all filesystems this image builder was built with
 	package_whatdepends: Show which packages have a dependency on this
-	package_depends: Show installation dependency of the package
+	package_depends:     Show installation dependency of the package
 
 image:
 	By default 'make image' will create an image with the default
@@ -214,7 +215,7 @@ package_index: FORCE
 	@mkdir -p $(TMP_DIR) $(TARGET_DIR)/tmp
 ifeq ($(CONFIG_USE_APK),)
 	(cd $(PACKAGE_DIR); $(SCRIPT_DIR)/ipkg-make-index.sh . > Packages && \
-		gzip -9nc Packages > Packages.gz; \
+		$(STAGING_DIR_HOST)/bin/libdeflate-gzip -12 -n -c Packages > Packages.gz; \
 		$(if $(CONFIG_SIGNATURE_CHECK), \
 			$(STAGING_DIR_HOST)/bin/usign -S -m Packages -s $(BUILD_KEY)) \
 	) >/dev/null 2>/dev/null
@@ -396,6 +397,9 @@ manifest: FORCE
 		$(if $(PROFILE),USER_PROFILE="$(PROFILE_FILTER)") \
 		$(if $(PACKAGES),USER_PACKAGES="$(PACKAGES)"))
 
+filesystems:
+	@echo '$(strip $(IB_FILESYSTEMS))'
+
 package_whatdepends: FORCE
 ifeq ($(PACKAGE),)
 	@echo 'Variable `PACKAGE` is not set but required by `whatdepends`'
@@ -420,4 +424,4 @@ else
 	@$(APK) info --depends $(PACKAGE)
 endif
 
-.SILENT: help info image manifest package_whatdepends package_depends
+.SILENT: help info image manifest filesystems package_whatdepends package_depends
